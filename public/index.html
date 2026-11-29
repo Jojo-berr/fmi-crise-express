@@ -12,8 +12,20 @@
 <main id="app" aria-live="polite"><div class="panel">Chargement…</div></main>
 <footer>Simulation pédagogique inspirée de Cécile Bastidon • Toutes les statistiques nationales sont fictives</footer>
 <div id="toast" role="alert"></div>
-<script>window.addEventListener('error',function(e){var el=document.getElementById('app');if(el&&el.textContent.trim()==='Chargement…')el.innerHTML='<div class="panel"><h2>Le jeu a rencontré un problème de démarrage.</h2><p>Actualisez la page. Si le problème persiste, contactez les organisateurs.</p></div>';});</script>
 <script>
+(function(){
+ window.fmiDisplayError=function(e){
+   var root=document.getElementById('app');
+   if(!root)return;
+   root.innerHTML='<div class="panel"><h2>Le jeu a rencontré une erreur de démarrage</h2><p>Je corrige le problème. Voici le détail technique à me transmettre :</p><pre id="error-detail" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#ffb4b4;background:#0a192c;padding:15px;border-radius:8px"></pre><p><a href="/" style="color:#58c9ff">Réessayer</a></p></div>';
+   document.getElementById('error-detail').textContent=e&&e.message?String(e.message):(e&&e.toString?String(e):'Erreur inconnue');
+ };
+ window.addEventListener('error',function(e){if(e.target===window)window.fmiDisplayError({message:(e.message||'Erreur JavaScript')+' • ligne '+(e.lineno||'?')+' : '+(e.colno||'?')});});
+ window.addEventListener('unhandledrejection',function(e){window.fmiDisplayError(e.reason||{message:'Promesse non gérée'})});
+})();
+</script>
+<script>
+(function(){
 'use strict';
 const root=document.getElementById('app');
 const S={role:null,code:'',host:'',playerId:'',token:'',name:'',country:'',draft:'reforms',data:null,poll:null,busy:false,lastPhase:null};
@@ -71,7 +83,9 @@ $('next')?.addEventListener('click',()=>action('next'));
 $('reset')?.addEventListener('click',()=>action('reset'));
 $('submit')?.addEventListener('click',()=>action('submit'));
 }
-try{const saved=JSON.parse(safeStore.getItem('fmi-express'));if(saved?.code&&(saved?.host||saved?.token)){Object.assign(S,saved);start()}else{const q=new URLSearchParams(location.search).get('room');q?join(q):welcome()}}catch(e){welcome()}
+try{const saved=JSON.parse(safeStore.getItem('fmi-express'));if(saved?.code&&(saved?.host||saved?.token)){Object.assign(S,saved);start()}else{const q=new URLSearchParams(location.search).get('room');q?join(q):welcome()}}catch(e){window.fmiDisplayError(e)}
 
+
+})();
 </script>
 </body></html>
