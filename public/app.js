@@ -2,14 +2,15 @@
 const root=document.getElementById('app');
 const S={role:null,code:'',host:'',playerId:'',token:'',name:'',country:'',draft:'reforms',data:null,poll:null,busy:false,lastPhase:null};
 const $=id=>document.getElementById(id);
+const safeStore={getItem(k){try{return sessionStorage.getItem(k)}catch(e){return null}},setItem(k,v){try{sessionStorage.setItem(k,v)}catch(e){}},removeItem(k){try{sessionStorage.removeItem(k)}catch(e){}}};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
 const fmt=v=>Math.round(v*100)+' %';
 const round=phase=>(phase==='r1'||phase==='res1')?'r1':'r2';
 const names={lobby:"Salle d'attente",r1:"Manche 1 · Aide fixe",res1:"Résultats · Aide fixe",r2:"Manche 2 · Aide conditionnelle",res2:"Résultats · Aide conditionnelle",final:"Classement final"};
 const nextNames={lobby:'Lancer la manche 1',r1:'Révéler les résultats',res1:'Lancer la manche 2',r2:'Révéler les résultats',res2:'Afficher le classement'};
 function toast(msg){const e=$('toast');e.textContent=msg;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(()=>e.style.display='none',3900)}
-function save(){sessionStorage.setItem('fmi-express',JSON.stringify({role:S.role,code:S.code,host:S.host,playerId:S.playerId,token:S.token,name:S.name,country:S.country}))}
-function clear(){sessionStorage.removeItem('fmi-express');if(S.poll)clearInterval(S.poll);S.poll=null;S.role=null;S.data=null;S.lastPhase=null}
+function save(){safeStore.setItem('fmi-express',JSON.stringify({role:S.role,code:S.code,host:S.host,playerId:S.playerId,token:S.token,name:S.name,country:S.country}))}
+function clear(){safeStore.removeItem('fmi-express');if(S.poll)clearInterval(S.poll);S.poll=null;S.role=null;S.data=null;S.lastPhase=null}
 function link(){return location.origin+'/?room='+encodeURIComponent(S.code)}
 async function req(action,body,method){const url=action==='create'?'/api/create':'/api/'+encodeURIComponent(S.code)+'/'+action;const response=await fetch(url,{method:method||'POST',headers:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify(body||{}),cache:'no-store'});const json=await response.json();if(!response.ok)throw Error(json.error||'Erreur de connexion');return json}
 function top(title,sub){return '<div class="top"><div><div class="tag">'+esc(names[S.data.phase])+' · SALLE '+esc(S.code)+'</div><h1>'+title+'</h1><div class="sub">'+sub+'</div></div><div class="pill">👥 '+S.data.count+' participants</div></div>'}
@@ -54,4 +55,4 @@ $('next')?.addEventListener('click',()=>action('next'));
 $('reset')?.addEventListener('click',()=>action('reset'));
 $('submit')?.addEventListener('click',()=>action('submit'));
 }
-try{const saved=JSON.parse(sessionStorage.getItem('fmi-express'));if(saved?.code&&(saved?.host||saved?.token)){Object.assign(S,saved);start()}else{const q=new URLSearchParams(location.search).get('room');q?join(q):welcome()}}catch(e){welcome()}
+try{const saved=JSON.parse(safeStore.getItem('fmi-express'));if(saved?.code&&(saved?.host||saved?.token)){Object.assign(S,saved);start()}else{const q=new URLSearchParams(location.search).get('room');q?join(q):welcome()}}catch(e){welcome()}
