@@ -42,3 +42,11 @@ body:has(.fmi-landing) main{max-width:1220px;padding-top:0;padding-bottom:70px}
 @media(max-width:850px){.fmi-hero-art{right:-170px;width:660px;opacity:.23}.fmi-hero-content{max-width:640px}.fmi-hero{min-height:530px}}
 @media(max-width:600px){.sitebar .brand{font-size:19px}.fmi-brand-mark{width:29px;height:29px;margin-right:6px}.sitebar .micro{font-size:8px;letter-spacing:1px;max-width:140px;text-align:right}.fmi-hero{min-height:auto}.fmi-hero-content{padding:65px 6px 54px}.fmi-hero-title{font-size:104px;letter-spacing:-5px}.fmi-kicker{font-size:10px;letter-spacing:2.2px}.fmi-description{font-size:15px;line-height:1.7}.fmi-hero-actions{flex-direction:column;align-items:stretch}.fmi-hero-actions .btn{width:100%;display:flex;align-items:center;justify-content:space-between}.fmi-specs{gap:11px 16px}.fmi-hero-art{width:580px;right:-300px;top:35%;opacity:.18}.fmi-guide{padding:28px 6px}.fmi-guide-grid{grid-template-columns:1fr;gap:10px}.fmi-guide-item{min-height:auto;padding:17px 20px}.fmi-guide-item h2{margin:8px 0 5px}.fmi-guide-label{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.fmi-globe{animation:none}}
+
+
+/* Lisibilité des prévisions de risque et d'aide sur mobile */
+.choice .fmi-choice-forecast{display:block;color:#a6e2fc;font-size:12px;line-height:1.55;margin-top:8px;font-weight:650}
+.choice .pct{display:flex;flex-direction:column;align-items:flex-end;gap:4px;white-space:nowrap;min-width:76px}
+.choice .pct small{font-size:11px;color:#bce2cc;font-weight:700}
+.choice.selected .fmi-choice-forecast{color:#e8f7ff}
+@media(max-width:520px){.choice .fmi-choice-forecast{font-size:11px;line-height:1.6}.choice .pct{min-width:60px;font-size:12px}}
