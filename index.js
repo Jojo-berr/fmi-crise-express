@@ -28,7 +28,7 @@ const phases=['lobby','r1','res1','r2','res2','r3','res3','final'];
 const phaseMs={r1:60000,res1:26000,r2:60000,res2:26000,r3:75000,res3:28000};
 const id=()=>crypto.randomBytes(16).toString('hex');
 function code(){let v;do{v=crypto.randomBytes(3).toString('hex').slice(0,5).toUpperCase()}while(rooms.has(v));return v}
-function create(){const r={code:code(),host:id(),players:[],phase:'lobby',end:null,created:Date.now(),seed:id(),results:{r1:[],r2:[],r3:[]}};r.shock=shocks[parseInt(r.seed.slice(0,2),16)%shocks.length];rooms.set(r.code,r);return r}
+function create(){const r={code:code(),host:id(),players:[],phase:'lobby',end:null,paused:false,remainingMs:null,created:Date.now(),seed:id(),results:{r1:[],r2:[],r3:[]}};r.shock=shocks[parseInt(r.seed.slice(0,2),16)%shocks.length];rooms.set(r.code,r);return r}
 function score(r,round){
 r.results['r'+round]=r.players.map(p=>{
 const c=countries.find(x=>x[0]===p.country),policy=policies[p.choices['r'+round]||'balance'],[cid,cname,flag,base,omega,gamma]=c;
@@ -75,17 +75,29 @@ const score=Math.round(clamp(.35*observed+.65*expected));
 return {name:p.name,country:c[1],flag:c[2],score,observed:Math.round(clamp(observed)),expected:Math.round(clamp(expected))};
 }).sort((a,b)=>b.score-a.score||b.expected-a.expected);
 }
-function next(r){const old=r.phase,i=phases.indexOf(old);if(i>=phases.length-1)throw Error('Partie terminée');
+function next(r){
+if(r.paused)throw Error('Reprenez la partie avant de passer à la suite');
+const old=r.phase,i=phases.indexOf(old);if(i>=phases.length-1)throw Error('Partie terminée');
 if(old==='r1')score(r,1);if(old==='r2')score(r,2);if(old==='r3')scoreShock(r);
-r.phase=phases[i+1];r.end=phaseMs[r.phase]?Date.now()+phaseMs[r.phase]:null}
-function tick(r){while(r.end&&Date.now()>=r.end)next(r)}
+r.phase=phases[i+1];r.end=phaseMs[r.phase]?Date.now()+phaseMs[r.phase]:null;r.remainingMs=null;r.paused=false}
+function tick(r){while(!r.paused&&r.end&&Date.now()>=r.end)next(r)}
+function togglePause(r){
+if(!phaseMs[r.phase])throw Error('La pause est disponible pendant les manches et les résultats');
+if(r.paused){
+r.end=Date.now()+Math.max(0,r.remainingMs??0);
+r.remainingMs=null;r.paused=false;
+}else{
+r.remainingMs=Math.max(0,r.end-Date.now());
+r.end=null;r.paused=true;
+}
+}
 function roomOf(c){const r=rooms.get(String(c||'').trim().toUpperCase());if(!r)throw Error('Salle introuvable');tick(r);return r}
 function view(r,q){
 const host=q.get('host')===r.host,playerId=q.get('playerId'),player=r.players.find(p=>p.id===playerId);
 const results={r1:[],r2:[],r3:[]};
 for(const key of Object.keys(results))results[key]=host?r.results[key]:r.results[key].filter(x=>x.id===playerId);
 const rankings=r.phase==='final'?leaderboard(r): [];
-return {code:r.code,phase:r.phase,end:r.end,count:r.players.length,submitted:r.players.filter(p=>p.choices[r.phase]).length,countries:countries.map(c=>({id:c[0],name:c[1],flag:c[2],omega:c[4],gamma:c[5],taken:r.players.some(p=>p.country===c[0])})),players:host?r.players.map(p=>({name:p.name,country:p.country,ready:!!p.choices[r.phase]})):[],player:player?{id:player.id,name:player.name,country:player.country,choice:player.choices[r.phase]||null}:null,results,leaderboard:rankings,playerRanking:player&&r.phase==='final'?rankings.find(x=>x.name===player.name&&x.country===countries.find(c=>c[0]===player.country)?.[1]):null,previews:host?{}:preview(r,player),policies,responses,shock:['r3','res3','final'].includes(r.phase)?r.shock:null};
+return {code:r.code,phase:r.phase,end:r.end,paused:r.paused,remainingMs:r.paused?r.remainingMs:null,count:r.players.length,submitted:r.players.filter(p=>p.choices[r.phase]).length,countries:countries.map(c=>({id:c[0],name:c[1],flag:c[2],omega:c[4],gamma:c[5],taken:r.players.some(p=>p.country===c[0])})),players:host?r.players.map(p=>({name:p.name,country:p.country,ready:!!p.choices[r.phase]})):[],player:player?{id:player.id,name:player.name,country:player.country,choice:player.choices[r.phase]||null}:null,results,leaderboard:rankings,playerRanking:player&&r.phase==='final'?rankings.find(x=>x.name===player.name&&x.country===countries.find(c=>c[0]===player.country)?.[1]):null,previews:host?{}:preview(r,player),policies,responses,shock:['r3','res3','final'].includes(r.phase)?r.shock:null};
 }
 function send(res,code,body){res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(body))}
 async function payload(req){let s='';for await(const c of req){s+=c;if(s.length>8000)throw Error('Requête trop longue')}try{return s?JSON.parse(s):{}}catch(e){throw Error('Requête incorrecte')}}
@@ -95,9 +107,10 @@ if(req.method==='POST'&&route[0]==='create'){const r=create();return send(res,20
 const r=roomOf(route[0]),action=route[1];
 if(req.method==='GET'&&action==='state')return send(res,200,view(r,u.searchParams));
 if(req.method==='POST'&&action==='join'){if(r.phase!=='lobby')throw Error('La partie a commencé');if(r.players.length>=MAX)throw Error('Salle complète');const name=String(b.name||'').replace(/[<>]/g,'').trim().slice(0,22);if(name.length<2)throw Error('Prénom trop court');if(!countries.some(c=>c[0]===b.country))throw Error('Pays inconnu');if(r.players.some(p=>p.country===b.country))throw Error('Pays déjà choisi');const p={id:id(),token:id(),name,country:b.country,choices:{}};r.players.push(p);return send(res,200,{playerId:p.id,token:p.token})}
-if(req.method==='POST'&&action==='choice'){if(!['r1','r2','r3'].includes(r.phase))throw Error('La manche est fermée');const p=r.players.find(p=>p.id===b.playerId&&p.token===b.token);if(!p)throw Error('Joueur non reconnu');if(!(r.phase==='r3'?responses:policies)[b.policy])throw Error('Choix inconnu');p.choices[r.phase]=b.policy;return send(res,200,{ok:true})}
+if(req.method==='POST'&&action==='choice'){if(!['r1','r2','r3'].includes(r.phase))throw Error('La manche est fermée');if(r.paused)throw Error('La partie est en pause : attendez la reprise pour répondre');const p=r.players.find(p=>p.id===b.playerId&&p.token===b.token);if(!p)throw Error('Joueur non reconnu');if(!(r.phase==='r3'?responses:policies)[b.policy])throw Error('Choix inconnu');p.choices[r.phase]=b.policy;return send(res,200,{ok:true})}
+if(req.method==='POST'&&action==='pause'){if(r.host!==b.host)throw Error('Organisateur non reconnu');togglePause(r);return send(res,200,{ok:true,paused:r.paused,remainingMs:r.remainingMs})}
 if(req.method==='POST'&&action==='next'){if(r.host!==b.host)throw Error('Organisateur non reconnu');if(r.phase==='lobby'&&!r.players.length)throw Error('Attendez un joueur');next(r);return send(res,200,{ok:true})}
-if(req.method==='POST'&&action==='reset'){if(r.host!==b.host)throw Error('Organisateur non reconnu');r.phase='lobby';r.end=null;r.results={r1:[],r2:[],r3:[]};r.seed=id();r.shock=shocks[parseInt(r.seed.slice(0,2),16)%shocks.length];r.players.forEach(p=>p.choices={});return send(res,200,{ok:true})}
+if(req.method==='POST'&&action==='reset'){if(r.host!==b.host)throw Error('Organisateur non reconnu');r.phase='lobby';r.end=null;r.paused=false;r.remainingMs=null;r.results={r1:[],r2:[],r3:[]};r.seed=id();r.shock=shocks[parseInt(r.seed.slice(0,2),16)%shocks.length];r.players.forEach(p=>p.choices={});return send(res,200,{ok:true})}
 throw Error('Adresse inconnue')
 }catch(e){return send(res,400,{error:e.message||'Erreur'})}}
 const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8'};
