@@ -10,16 +10,18 @@ const countries=[
 ['RO','Roumanie','🇷🇴',66,.73,.29],['CZ','Tchéquie','🇨🇿',72,.62,.30],['HU','Hongrie','🇭🇺',67,.72,.30],['AT','Autriche','🇦🇹',76,.57,.38],['CR','Costa Rica','🇨🇷',69,.68,.27],['UY','Uruguay','🇺🇾',69,.68,.28],['PY','Paraguay','🇵🇾',62,.75,.24],['RS','Serbie','🇷🇸',64,.75,.28],['SN','Sénégal','🇸🇳',62,.76,.26],['ET','Éthiopie','🇪🇹',60,.80,.24]
 ];
 const policies={reforms:{name:'Réformes ambitieuses',effort:.80,cost:12,bonus:0},balance:{name:'Réformes modérées',effort:.45,cost:5,bonus:3},gamble:{name:'Privilégier le court terme',effort:.05,cost:0,bonus:11}};
+// Coûts, gains immédiats, variation du risque et variation de l'aide : valeurs fictives.
 const responses={
-reserve:{name:'Constituer des réserves',cost:14,bonus:0,risk:-.29,aid:0,description:'Coûteux, mais protège fortement contre le choc.'},
-agreement:{name:'Signer un accord conditionnel',cost:8,bonus:2,risk:-.15,aid:.20,description:'Réformes et aide supplémentaire du FMI si une crise survient.'},
-stimulus:{name:'Privilégier la croissance immédiate',cost:0,bonus:12,risk:.10,aid:-.06,description:'Gains rapides, mais plus de risque et moins de soutien en cas de crise.'}
+reserve:{name:'Constituer des réserves',cost:11,bonus:0,risk:-.31,aid:0,description:'Épargne de précaution : moins de risque, mais un coût immédiat.'},
+agreement:{name:'Signer un accord conditionnel',cost:7,bonus:1,risk:-.20,aid:.22,description:'Réformes et engagement : davantage de protection et d’aide possible.'},
+stimulus:{name:'Soutenir la croissance immédiate',cost:0,bonus:12,risk:.06,aid:-.07,description:'Des gains rapides, mais une exposition plus importante en cas de crise.'}
 };
+// Chaque crise touche différemment les stratégies : il n'existe pas de choix gagnant universel.
 const shocks=[
-{name:'Fuite mondiale des capitaux',description:'Les investisseurs retirent massivement leurs fonds des pays fragiles.',severity:.21,loss:8},
-{name:'Panique bancaire internationale',description:'La confiance s’effondre et les banques subissent de nombreux retraits.',severity:.24,loss:10},
-{name:'Hausse brutale des taux mondiaux',description:'Le crédit devient plus cher et la dette plus difficile à financer.',severity:.17,loss:7},
-{name:'Contagion financière',description:'La crise d’un pays se propage à ses partenaires commerciaux.',severity:.20,loss:9}
+{name:'Fuite mondiale des capitaux',description:'Les investisseurs retirent massivement leurs fonds des pays fragiles.',severity:.21,loss:8,effects:{reserve:-.05,agreement:-.04,stimulus:.03}},
+{name:'Panique bancaire internationale',description:'La confiance s’effondre et les banques subissent de nombreux retraits.',severity:.24,loss:10,effects:{reserve:-.075,agreement:-.08,stimulus:.06}},
+{name:'Hausse brutale des taux mondiaux',description:'Le crédit devient plus cher et la dette plus difficile à financer.',severity:.17,loss:7,effects:{reserve:-.03,agreement:-.05,stimulus:-.03}},
+{name:'Contagion financière',description:'La crise d’un pays se propage à ses partenaires commerciaux.',severity:.20,loss:9,effects:{reserve:-.095,agreement:-.09,stimulus:.04}}
 ];
 const clamp=(v,min=0,max=100)=>Math.max(min,Math.min(max,v));
 const phases=['lobby','r1','res1','r2','res2','r3','res3','final'];
@@ -33,26 +35,42 @@ const c=countries.find(x=>x[0]===p.country),policy=policies[p.choices['r'+round]
 const e=policy.e,probability=omega*(1-e),aid=round===1?gamma:gamma+(1-gamma)*e;
 const draw=crypto.createHash('sha256').update(r.seed+p.id).digest().readUInt32BE(0)/4294967296,crisis=draw<probability;
 const crisisLoss=Math.round(35*(2-aid)),loss=crisis?crisisLoss:0;
-return {id:p.id,name:p.name,country:cname,flag,policy:policy.name,effort:e,probability,aid,crisis,loss,base,expected:clamp(base+policy.bonus-policy.cost-probability*crisisLoss),score:clamp(Math.round(base+policy.bonus-policy.cost-loss))};
+const expectedRaw=base+policy.bonus-policy.cost-probability*crisisLoss,rawScore=base+policy.bonus-policy.cost-loss;
+return {id:p.id,name:p.name,country:cname,flag,policy:policy.name,effort:e,probability,aid,crisis,loss,base,expectedRaw,rawScore,expected:clamp(expectedRaw),score:clamp(Math.round(rawScore))};
 })}
-function scoreShock(r){
-r.results.r3=r.players.map(p=>{
+// Calcul commun pour afficher des prévisions et évaluer la manche 3.
+function evaluateShock(r,p,key){
 const c=countries.find(x=>x[0]===p.country),[cid,cname,flag,base,omega,gamma]=c;
 const e1=policies[p.choices.r1||'balance'].effort,e2=policies[p.choices.r2||'balance'].effort;
-const response=responses[p.choices.r3||'agreement'],previous=r.results.r2.find(v=>v.id===p.id);
+const response=responses[key],previous=r.results.r2.find(v=>v.id===p.id);
 const preparedness=.06*e1+.13*e2;
-const probability=clamp(omega*.68+r.shock.severity+(previous?.crisis?.055:0)-preparedness+response.risk,.05,.95);
+const probability=clamp(omega*.68+r.shock.severity+(previous?.crisis?.055:0)-preparedness+response.risk+r.shock.effects[key],.05,.95);
 const aid=clamp(gamma+(1-gamma)*e2+response.aid,.10,.98);
+const crisisLoss=Math.round(40*(2-aid)+r.shock.loss);
+return {base,cname,flag,e2,probability,aid,crisisLoss,preparedness,response};
+}
+function scoreShock(r){
+r.results.r3=r.players.map(p=>{
+const key=p.choices.r3||'agreement';
+const v=evaluateShock(r,p,key),{base,cname,flag,e2,probability,aid,crisisLoss,preparedness,response}=v;
 const draw=crypto.createHash('sha256').update(r.seed+p.id+':choc-final').digest().readUInt32BE(0)/4294967296;
-const crisis=draw<probability,crisisLoss=Math.round(40*(2-aid)+r.shock.loss),loss=crisis?crisisLoss:0;
-return {id:p.id,name:p.name,country:cname,flag,policy:response.name,effort:e2,probability,aid,crisis,loss,base,expected:clamp(base+response.bonus-response.cost-probability*crisisLoss),score:clamp(Math.round(base+response.bonus-response.cost-loss)),preparedness};
+const crisis=draw<probability,loss=crisis?crisisLoss:0;
+const expectedRaw=base+response.bonus-response.cost-probability*crisisLoss,rawScore=base+response.bonus-response.cost-loss;
+return {id:p.id,name:p.name,country:cname,flag,policy:response.name,effort:e2,probability,aid,crisis,loss,base,expectedRaw,rawScore,expected:clamp(expectedRaw),score:clamp(Math.round(rawScore)),preparedness};
 })}
+function preview(r,p){
+if(!p||!['r1','r2','r3'].includes(r.phase))return {};
+if(r.phase==='r3')return Object.fromEntries(Object.keys(responses).map(key=>{const v=evaluateShock(r,p,key);return [key,{probability:v.probability,aid:v.aid,cost:v.response.cost,bonus:v.response.bonus}]}));
+const c=countries.find(x=>x[0]===p.country),fixed=r.phase==='r1';
+return Object.fromEntries(Object.entries(policies).map(([key,v])=>[key,{probability:c[4]*(1-v.effort),aid:fixed?c[5]:c[5]+(1-c[5])*v.effort,cost:v.cost,bonus:v.bonus}]));
+}
 function leaderboard(r){
 return r.players.map(p=>{
 const c=countries.find(x=>x[0]===p.country),base=c[3];
 const rs=['r1','r2','r3'].map(k=>r.results[k].find(v=>v.id===p.id)).filter(Boolean);
-const observed=rs.reduce((sum,v)=>sum+(v.score-base+70),0)/(rs.length||1);
-const expected=rs.reduce((sum,v)=>sum+(v.expected-base+70),0)/(rs.length||1);
+// La comparaison se fait à base économique égale, avant plafonnement des scores d'affichage.
+const observed=rs.reduce((sum,v)=>sum+((v.rawScore??v.score)-base+70),0)/(rs.length||1);
+const expected=rs.reduce((sum,v)=>sum+((v.expectedRaw??v.expected)-base+70),0)/(rs.length||1);
 const score=Math.round(clamp(.35*observed+.65*expected));
 return {name:p.name,country:c[1],flag:c[2],score,observed:Math.round(clamp(observed)),expected:Math.round(clamp(expected))};
 }).sort((a,b)=>b.score-a.score||b.expected-a.expected);
@@ -67,7 +85,7 @@ const host=q.get('host')===r.host,playerId=q.get('playerId'),player=r.players.fi
 const results={r1:[],r2:[],r3:[]};
 for(const key of Object.keys(results))results[key]=host?r.results[key]:r.results[key].filter(x=>x.id===playerId);
 const rankings=r.phase==='final'?leaderboard(r): [];
-return {code:r.code,phase:r.phase,end:r.end,count:r.players.length,submitted:r.players.filter(p=>p.choices[r.phase]).length,countries:countries.map(c=>({id:c[0],name:c[1],flag:c[2],omega:c[4],gamma:c[5],taken:r.players.some(p=>p.country===c[0])})),players:host?r.players.map(p=>({name:p.name,country:p.country,ready:!!p.choices[r.phase]})):[],player:player?{id:player.id,name:player.name,country:player.country,choice:player.choices[r.phase]||null}:null,results,leaderboard:rankings,policies,responses,shock:['r3','res3','final'].includes(r.phase)?r.shock:null};
+return {code:r.code,phase:r.phase,end:r.end,count:r.players.length,submitted:r.players.filter(p=>p.choices[r.phase]).length,countries:countries.map(c=>({id:c[0],name:c[1],flag:c[2],omega:c[4],gamma:c[5],taken:r.players.some(p=>p.country===c[0])})),players:host?r.players.map(p=>({name:p.name,country:p.country,ready:!!p.choices[r.phase]})):[],player:player?{id:player.id,name:player.name,country:player.country,choice:player.choices[r.phase]||null}:null,results,leaderboard:rankings,playerRanking:player&&r.phase==='final'?rankings.find(x=>x.name===player.name&&x.country===countries.find(c=>c[0]===player.country)?.[1]):null,previews:host?{}:preview(r,player),policies,responses,shock:['r3','res3','final'].includes(r.phase)?r.shock:null};
 }
 function send(res,code,body){res.writeHead(code,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(body))}
 async function payload(req){let s='';for await(const c of req){s+=c;if(s.length>8000)throw Error('Requête trop longue')}try{return s?JSON.parse(s):{}}catch(e){throw Error('Requête incorrecte')}}
